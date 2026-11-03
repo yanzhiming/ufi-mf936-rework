@@ -1,0 +1,42 @@
+# MF936 Cloud Agent 配置示例
+# 安装: cp mf936-agent.conf.example /etc/mf936-agent.conf
+# 解析规则：# 或 ; 开头为整行注释；值后跟空白+注释也会被剥离。
+# 含 "#" 的值请勿在其同行再写注释。
+
+base_url = https://mf936-cloud-oovjpbhn.edgeone.cool
+api_token = 请填入后台签发的16位设备令牌
+poll_interval = 30
+# 指令单次认领条数（主循环按此限制，上限 32）
+batch_limit = 5
+# 云端 REQUIRE_SIGN=1 时改为 1
+require_sign = 0
+
+# ---- TLS（审查修复 #4：默认校验证书链与主机名）----
+# CA 证书链 PEM；留空使用设备发行版默认路径（/etc/ssl/certs/ca-certificates.crt）。
+# 设备需保证系统时间正确（NTP），否则证书有效期校验会失败。
+ca_file =
+# 仅限隔离调试：1=跳过证书与主机名校验（启动时会打印告警），严禁在生产使用
+tls_insecure = 0
+
+# ---- 短信后端（二选一，优先 ss-api HTTP 模式）----
+# HTTP 模式（推荐）：ss-api(:8080) 是 AT 口（/dev/rpm1）唯一 owner，
+#   agent 通过它收发短信，两者不再抢串口。
+# 地址必须与 ss-api 实际监听及 Host 校验一致：默认监听 192.168.0.1:8080，
+# 因此本机访问也应使用该地址（127.0.0.1 会被 Host 校验拒绝）。
+ss_api_url = http://192.168.0.1:8080
+# ss-api 控制令牌文件（64hex，权限 0600，与 ss-api 共用同一文件）
+ss_api_token_file = /mnt/userdata/proxy/api.token
+
+# AT 直连模式（旧模式，仅在 ss_api_url 留空时生效）
+# 本固件无 ttyAT0；留空则进入 MOCK 调试模式
+sms_at_port = /dev/rpm1
+# 模块字符集：本设备 ss-api 引擎按 UCS2 使用；AT 直连保持一致填 1
+sms_charset_ucs2 = 1
+
+# 上报成功后删除设备短信。删除前会做身份一致性检查（号码+正文与设备列表比对），
+# 且仅在云端 HTTP 与业务结果都成功后执行。
+delete_after_upload = 1
+
+db_path = /var/lib/mf936-agent
+log_file = /var/log/mf936-agent.log
+log_level = 2

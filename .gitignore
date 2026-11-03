@@ -1,0 +1,37 @@
+# 设备控制令牌（原 设备控制令牌.txt）
+/scripts/api-client/device-token.txt
+
+# 构建产物与依赖（可重新生成）
+/build-artifacts/
+/src/frontend-vite/node_modules/
+/src/frontend-vite/dist/
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# 设备专属数据：分区备份、设备快照（含配置与个人信息），分享/入库前必须排除
+/assets/backups/
+/reference/device-snapshots/
+
+# 历史本机配置、令牌与运行日志（可能包含敏感数据）
+/assets/local-runtime/
+/src/control-service/ss-api
+/src/control-service/ss-api-arm
+/src/device-agent/*.o
+/src/device-agent/mf936-agent
+/src/device-agent/mf936-agent-arm
+/src/device-agent/mf936-agent-oss
+/src/device-agent/test_selftest
+/src/device-agent/test_cloud
+
+# 本机工作区记忆、计划与重组基线
+/.workbuddy/
+/.zcode/
+/.reorg-baseline/
+
+# 本地构建目录和交叉编译 sysroot
+/build/
+
+# 原始设备探测日志（保留整理后的 docs/history 记录）
+/background/legacy-scripts/

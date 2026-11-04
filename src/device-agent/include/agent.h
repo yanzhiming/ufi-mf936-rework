@@ -132,6 +132,7 @@ int cloud_verdict(long status, const jval_t *j);
 int cloud_upload_message(const sms_msg_t *m, bool *duplicate, bool *permfail);
 /* 上报发出的短信（direction=out）：0=成功 */
 int cloud_upload_out(const sms_msg_t *m);
+int cloud_delete_message(const char *id);
 /* 拉取该设备令牌可见的云端短信列表并原子缓存到 db_path/cloud_messages.json。
  * 0=本轮无需更新或成功；-1=同步失败（保留上次快照）。 */
 int cloud_refresh_messages_cache(void);
@@ -199,6 +200,8 @@ void sms_close(void);
 int sms_poll_inbox(sms_msg_t *out, int *device_index, int max);
 int sms_poll_outbox(sms_msg_t *out, char ids[][64], int max);
 int sms_ack_outbox(const char *id);
+int sms_poll_cloud_deletes(char ids[][64], int max);
+int sms_ack_cloud_delete(const char *id);
 /* 发送短信：返回 SMS_SEND_OK/FAIL/UNKNOWN，绝不把超时当成确定失败 */
 int sms_send(const char *number, const char *content, int sim_slot);
 /* 删除设备短信。number/text 非空时后端先做身份一致性检查，
@@ -213,7 +216,7 @@ int sms_at_send(const char *number, const char *content, int sim_slot);
 int sms_at_delete(int device_index, const char *number, const char *text);
 
 /* ---------- scts.c ---------- */
-/* 解析 SCTS 时间串 "yy/MM/dd,hh:mm:ss±zz"（时区 2 位=小时或 4 位=hhmm）
+/* 解析 SCTS 时间串 "yy/MM/dd,hh:mm:ss±zz"（时区 2 位=15 分钟单位，4 位=hhmm）
  * 为 epoch 毫秒（P1-3：短信 timestamp 用真实到达时间）。
  * 返回 0=成功；解析失败返回 -1（调用方回退当前时间并告警）。AT 与 HTTP 后端共用 */
 long long parse_scts_ms(const char *s);

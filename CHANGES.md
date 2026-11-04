@@ -1,8 +1,48 @@
 # CHANGES - 设备端修复（MF936 云端×设备端交叉审查 P0/P1）
 
+## 2026-11-05 前端资源缓存与 ss-api 清理
+
+- `ss-api` 对 `/assets/*` 返回 `Cache-Control: public, max-age=31536000, immutable`（Vite 文件名含内容哈希），`index.html` 与 favicon 保持 `no-cache`。此前所有静态文件均为 `no-cache` 且无 ETag/Last-Modified，手机每次打开后台都重下约 1.1 MB。
+- 移除 ss-api 中已废弃的 MiniProxy/VMess 控制面：`MP_*` 常量、`proxy_settings_t`、配置读写/校验/进程查找/启停端点及 `/api/proxy*` 三个路由（约 148 行）。`proxy_goform`/`proxy_login` 是原厂 goahead 转发，保留。ARM 二进制 143,360 → 132,000 B。
+- 未接线的 `NetworkProxy.vue`（未注册路由、`api.js` 无对应方法、未进入 dist）归档到 `docs/history/2026-11-05-removed-NetworkProxy.vue` 后从源码树删除。
+- 删除设备 `/zfota/mf936-agent/tls-proxy`（3,490,948 B）与 `tls.log`，二者为旧 TLS 转发实验遗留、无脚本引用；`/mnt/userdata/proxy` 下 `logs`、`releases`、`staging` 等目录权限由 0777 收紧为 0700。
+- 已部署 `release_20261105_43`（保留 42 供回滚）：ss-api 二进制 143,360 → 132,000 B；实机 VmRSS 220 → 192 kB、VmHWM 240 → 196 kB；`/zfota` 占用 3,832 → 1,920 KB（14% → 7%）。8080/8081 均正常，`/assets/*` 缓存头已在设备验证。
+
+## 2026-11-05 agent 改用 mbedTLS 与 HTTPS 持久连接
+
+- `src/device-agent/http.c` 的 TLS 实现由 OpenSSL 3.5 换为 mbedTLS 3.6.2，配置裁剪为 TLS 1.2 客户端最小集（ECDHE-RSA + AES-GCM + SHA-256/384，P-256，无 TLS 1.3/PSA），见 `vendor/mbedtls_config_mf936.h`。
+- 新增 `scripts/deploy/build-mbedtls.sh`：校验并解压 mbedTLS 源码，生成 host 与 ARMv6 软浮点 musl 静态库到 `build-artifacts/deps/mbedtls/`；`Makefile` 的 host/ARM/test 目标改用 mbedTLS，移除 OpenSSL 头与链接依赖（`vendor/openssl_mini.h` 删除）。
+- HTTPS 改为持久连接：请求使用 `Connection: keep-alive`，复用同一 host:port 的 TCP+TLS 会话；空闲 45 秒、服务端 `Connection: close` 或 EOF 时关闭；复用的旧连接失效时自动重连并重试一次。响应读取改为正确的 chunked 状态扫描（含 trailer），不再依赖字符串猜测结束位置。
+- 宿主验证：`make test` 全部通过；对 `ufi-sms.atour.life` 实测 TLSv1.2 `ECDHE-RSA-AES128-GCM-SHA256`，3 次请求仅 1 次握手；本地 TLS 桩覆盖 keep-alive、chunked、24 KB 响应、10 KB 请求体分片、`Connection: close`、服务端静默断开重连、错误 CA 拒绝。
+- 已部署到设备：agent 二进制 3,555,968 B → 334,244 B（约缩小 3.2 MB）；CA 包 223,752 B → 1,294 B（仅 DigiCert Global Root G2）。实机 VmRSS 2,168 → 468 kB、VmHWM 3,344 → 536–556 kB；30–60 秒轮询下 TLS socket inode 保持不变（连接复用生效），云端快照 29 条正常刷新。旧二进制/CA 与回滚脚本保存在宿主 `build-artifacts/device-backups/2026-11-05/`。
+
+## 2026-11-04 移除 MiniProxy
+
+- 停止并卸载设备上的 MiniProxy Lite，包括二进制、VMess 配置、证书、路由数据和日志；透明代理临时规则已清除，后台前端页面隐藏。
+- 从 Vue 路由、侧栏和前端 API 客户端移除代理入口。设备端兼容代码已于 2026-11-05 从 `ss-api` 删除。
+
 日期：2026-11-03
 范围：仅修复审查清单所列缺陷，未做清单之外的重构。云端配套改动见
 `MF936 Cloud/mf936-cloud/CHANGES.md`。
+
+## 2026-11-04 SCTS 时区与 agent 日志时区修复
+
+- 云端接收短信时间固定早 24 小时：`parse_scts_ms` 把 `+CMGL` 日期里的 2 位时区 `+32` 当成 32 小时，而 3GPP SCTS 的 `±zz` 以 15 分钟为单位（`+32` = UTC+8）。现 2 位按 15 分钟解析（范围 0–56），4 位仍按 `hhmm`；单元测试改用真实设备格式 `+32`。
+- 实机日志时间早 8 小时：厂商 `date` 通过 uClibc 读取 `/etc/TZ`，而 agent 是 musl 静态程序，`TZ` 为空时按 UTC 输出。agent 日志初始化现在会在 `TZ` 为空时读取 `/etc/TZ` 并设置本地时区。
+- 设备系统时钟本身正确（`date` 与 RTC 均为 2026-11-04 晚间 CST），无需校时。
+- 云端已有快照中 28 条接收短信仍早 24 小时；设备端短信已按 `delete_after_upload` 删除，无法重传，需在云端数据侧修正。
+
+## 2026-11-04 短信 AT 状态重校准与错误日志
+
+- 短信列表每次读取前，在实际服务串口 `/dev/rpm1` 上重新设置 `CMGF=1`、`CSCS="UCS2"` 和短信存储，避免 AT 通道状态变化后 `CMGL` 返回 `+CMS ERROR`。
+- Agent 轮询失败时记录本机 SMS API 的 JSON `error` 字段，不再把 503 的 AT 错误原因折叠成通用“请求失败”；只记录错误字段，不记录短信内容。
+- ARMv6 两个二进制构建成功。设备激活 `release_20261104_35`、更新 agent 并保留旧 agent 备份；重启后 agent 正常运行。实机 GET `/api/sms/list?stat=all` 返回 HTTP 200、`ok=true`、`count=0`，agent 后续轮询日志未再出现列表请求失败。当前所选 `SM` 存储区返回 0 条；本次未验证真实短信上传/发送，也未确认 `ME` 存储区是否有短信。
+
+## 2026-11-04 zram 扩容至 20 MiB
+
+- 设备将 8 MiB 程序加入计划后，把 zram 容量从厂商 `/etc/rc` 的 12 MiB 调整为 20 MiB。通过 userdata 的开机钩子在后台服务启动前执行，rootfs 与 `/etc/rc` 保持不变；迁移或扩容失败时保留/尝试恢复厂商 12 MiB 设置。
+- 发布并激活 `release_20261104_36`，实机运行新启动钩子成功；`/proc/swaps` 显示 20,476 KiB，已用约 1.4 MiB、剩余约 18.6 MiB。后台 API 与 SMS agent 均运行。
+- 该调整只提高压缩交换区上限，不增加物理 RAM；目标程序尚未安装，峰值 RSS 与 OOM 表现待安装后观察。
 
 ## 2026-11-03 系统诊断与按需图标
 

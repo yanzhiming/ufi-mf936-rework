@@ -1,6 +1,7 @@
 CC      ?= gcc
 CFLAGS  ?= -std=c11 -O2 -Wall -Wextra
 BIN     := ss-api
+ROOT    := ../..
 
 all: $(BIN)
 

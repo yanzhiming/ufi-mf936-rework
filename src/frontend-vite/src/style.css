@@ -34,3 +34,72 @@ body{margin:0}
 @media(max-width:767px){.topbar{height:58px;padding:0 14px}.page-content{padding:20px 16px 40px}.topbar-state,.battery-chip{height:28px;padding:0 8px}.topbar-actions{gap:4px!important}}
 @media(max-width:560px){.topbar{gap:5px}.topbar-label{font-size:11px}.topbar-state{width:26px;justify-content:center;padding:0;font-size:0;gap:0}.topbar-state i{width:8px;height:8px}.battery-chip{gap:5px;font-size:10px}.charging-mark,.topbar-stock{display:none}.topbar-actions{gap:3px!important}.topbar-actions .n-button{padding-left:5px!important;padding-right:5px!important}}
 @media(max-width:480px){.n-tabs .n-tabs-tab{font-size:12px!important;padding:6px 0!important}.n-tabs-segment .n-tabs-rail{padding:2px}}
+
+/* Small-screen controls: keep the app inside the viewport and make controls easy to tap. */
+.app-shell,.app-main,.page-scroll,.page-content{min-width:0}
+.page-content{width:100%;}
+.page-content-messaging{height:100%;max-width:none;min-height:0;flex:1;padding:0;display:flex;flex-direction:column;overflow:hidden}
+.page-content .n-form-item{min-width:0}
+.page-content .n-form-item .n-input,
+.page-content .n-form-item .n-input-number,
+.page-content .n-form-item .n-select{width:100%;max-width:100%}
+.page-content .n-form-item-blank,
+.page-content .n-form-item-control{min-width:0}
+.page-content .n-input,.page-content .n-select,.page-content .n-button{max-width:100%}
+.page-content .n-descriptions{max-width:100%;overflow-wrap:anywhere}
+.page-content .n-data-table{max-width:100%;}
+.page-content .n-data-table-base-table-body,
+.page-content .n-data-table-base-table-header{overflow-x:auto}
+.page-content .n-tabs-nav-scroll-wrapper{overflow-x:auto;scrollbar-width:none}
+.page-content .n-tabs-nav-scroll-wrapper::-webkit-scrollbar{display:none}
+.page-content .n-tabs-tab{white-space:nowrap}
+.page-content .n-button:not(.n-button--text-type){min-height:34px}
+.topbar-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.topbar-actions{min-width:0}
+.topbar-cloud{flex:none}
+@media(max-width:767px){
+  .page-content{padding:16px 14px calc(28px + env(safe-area-inset-bottom))}
+  .page-content .n-card{max-width:100%;}
+  .page-content .n-card__header{gap:8px;align-items:flex-start}
+  .page-content .n-card__header .n-card__header-extra{max-width:60%;}
+  .page-content .n-card__content{min-width:0}
+  .page-content .n-tabs-nav{max-width:100%}
+  .page-content .n-data-table-th,
+  .page-content .n-data-table-td{white-space:nowrap}
+  .page-content .n-modal{max-width:calc(100vw - 24px)!important}
+  .page-content .n-card .n-space:not(.n-space--vertical){flex-wrap:wrap}
+}
+@media(max-width:560px){
+  .app-shell{height:100dvh;max-height:100dvh}
+  .topbar{padding-left:8px;padding-right:8px;gap:4px}
+  .topbar-label{font-size:11px;max-width:36vw}
+  .topbar-actions{gap:2px!important}
+  .topbar-cloud{display:none!important}
+  .topbar-actions .n-button{min-width:32px;min-height:36px;padding-left:4px!important;padding-right:4px!important}
+  .page-content{padding:12px 10px calc(24px + env(safe-area-inset-bottom))}
+  .page-content .n-card{border-radius:12px}
+  .page-content .n-card__header{padding:14px 14px 0}
+  .page-content .n-card__content{padding:14px}
+  .page-content .n-card__header .n-card__header-extra{max-width:65%}
+  .page-content .n-descriptions .n-descriptions-table-content{overflow-wrap:anywhere;word-break:break-word}
+  .page-content .n-grid{min-width:0}
+  .page-content .n-button{min-height:38px}
+  .page-content .n-form-item-label{font-size:13px}
+}
+/* Prevent iOS Safari from auto-zooming when a form control receives focus. */
+@media(max-width:767px){
+  input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]),
+  textarea,
+  select,
+  .n-input .n-input__input-el,
+  .n-input .n-input__textarea-el,
+  .n-base-selection .n-base-selection-input{font-size:16px!important}
+}
+.page-content-messaging>.messaging-page{width:100%;max-width:1160px;height:100%;min-height:0;margin:0 auto;padding:24px 36px 54px;box-sizing:border-box;overflow-y:auto}
+.page-content-messaging>.messaging-page.sms-admin-page{max-width:none;padding:0;overflow:hidden}
+@media(max-width:767px){.page-content-messaging>.messaging-page{padding:16px 14px calc(28px + env(safe-area-inset-bottom))}}
+@media(max-width:560px){.page-content-messaging>.messaging-page{padding:12px 10px calc(24px + env(safe-area-inset-bottom))}.page-content-messaging>.messaging-page.sms-admin-page{padding:0}}
+.page-scroll.page-scroll-messaging{position:absolute;top:64px;right:0;bottom:0;left:0;width:auto;height:auto;min-height:0;flex:none}
+.page-scroll-messaging .n-layout-scroll-container{height:100%;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.page-content.page-content-messaging{width:100%;height:100%;min-height:0;max-width:none;flex:1 1 auto;align-self:stretch;margin:0;padding:0!important;box-sizing:border-box}
+@media(max-width:767px){.page-scroll.page-scroll-messaging{top:58px}}

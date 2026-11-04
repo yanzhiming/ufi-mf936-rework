@@ -24,7 +24,7 @@ export const router = createRouter({
   history: createWebHashHistory(),
   routes: SMS_ONLY ? [
     { path: '/login', component: Login },
-    { path: '/sms', component: () => import('./views/Messaging.vue'), meta: { auth: true } },
+    { path: '/sms/:number?', component: () => import('./views/Messaging.vue'), meta: { auth: true } },
     { path: '/', redirect: '/sms' },
     { path: '/:pathMatch(.*)*', redirect: '/sms' }
   ] : [
@@ -36,7 +36,7 @@ export const router = createRouter({
       { path: 'extra-features', redirect: '/' },
       { path: 'welcome', component: WelcomeSetup },
       { path: 'quick-setup', redirect: '/network' },
-      { path: 'messaging', component: Messaging },
+      { path: 'messaging/:number?', component: Messaging },
       { path: 'traffic', component: Traffic },
       { path: 'traffic-alert', component: TrafficAlert },
       { path: 'wifi', component: Wifi },

@@ -14,6 +14,11 @@ __pycache__/
 /assets/backups/
 /reference/device-snapshots/
 
+# TLS 私钥与证书签发产物（含私钥，禁止入库；私钥请加密备份）
+*.key
+/sms.atour.life_nginx/
+/ufi.atour.life_nginx/
+
 # 历史本机配置、令牌与运行日志（可能包含敏感数据）
 /assets/local-runtime/
 /src/control-service/ss-api

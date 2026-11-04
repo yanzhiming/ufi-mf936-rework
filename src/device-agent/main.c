@@ -168,6 +168,17 @@ static void process_local_outbox(void) {
     }
 }
 
+static void process_cloud_deletes(void) {
+    char ids[4][64]; int n=sms_poll_cloud_deletes(ids,4);
+    if(n<0){LOG_W("云端短信删除队列读取失败");return;}
+    for(int i=0;i<n&&!g_stop;i++){
+        if(cloud_delete_message(ids[i])==0){
+            if(sms_ack_cloud_delete(ids[i])!=0)LOG_W("云端短信删除 ack 失败，将重试");
+            else LOG_I("云端短信删除完成 id=%s",ids[i]);
+        }
+    }
+}
+
 /* ---------- 发送链路 ---------- */
 static void execute_cmd(const cmd_rec_t *c) {
     int rc = sms_send(c->number, c->content, c->sim_slot);
@@ -306,7 +317,10 @@ int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
 
     cloud_init(&cfg);
-    store_init(cfg.db_path);
+    if (store_init(cfg.db_path) != 0) {
+        LOG_E("持久化目录初始化失败: %s", cfg.db_path);
+        return 1;
+    }
     if (sms_init(&cfg) != 0) {
         LOG_E("SMS 后端初始化失败，退出");
         return 1;
@@ -316,6 +330,7 @@ int main(int argc, char **argv) {
         cloud_refresh_messages_cache();
         process_inbox(&cfg);
         process_local_outbox();
+        process_cloud_deletes();
         process_commands(&cfg);
         if (once) break;
         sleep_interruptible(cfg.poll_interval);

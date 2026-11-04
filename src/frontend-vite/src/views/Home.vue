@@ -111,7 +111,7 @@ const onSigToggle = names => {
         <n-space align="center" :size="8">
           <n-tag v-if="isRoaming(s.simcard_roam)" type="warning" size="small" round>漫游</n-tag>
           <n-tag :type="conn.type" size="small" round>{{ conn.text }}</n-tag>
-          <n-button size="small" quaternary @click="router.push('/network')">网络设置</n-button>
+          <n-button tag="a" :href="router.resolve('/network').href" size="small" quaternary>网络设置</n-button>
         </n-space>
       </template>
       <n-space align="center" :size="14">
@@ -133,7 +133,7 @@ const onSigToggle = names => {
     </n-card>
 
     <n-card title="流量概览" class="traffic-card">
-      <template #header-extra><n-button size="small" quaternary @click="router.push('/traffic')">流量详情</n-button></template>
+      <template #header-extra><n-button tag="a" :href="router.resolve('/traffic').href" size="small" quaternary>流量详情</n-button></template>
       <n-descriptions :column="2" size="small" bordered>
         <n-descriptions-item label="本次流量">{{ showSize(currentTotal) }}</n-descriptions-item>
         <n-descriptions-item label="连接时长">{{ duration(elapsed) }}</n-descriptions-item>
@@ -145,12 +145,12 @@ const onSigToggle = names => {
     </n-card>
 
     <n-card title="电源" class="power-card">
-      <template #header-extra><n-space align="center" :size="8"><n-tag :type="charging ? 'warning' : 'default'" size="small" round>{{ charging ? '充电中' : '电池供电' }}</n-tag><n-button size="small" quaternary @click="router.push('/system')">系统设置</n-button></n-space></template>
+      <template #header-extra><n-space align="center" :size="8"><n-tag :type="charging ? 'warning' : 'default'" size="small" round>{{ charging ? '充电中' : '电池供电' }}</n-tag><n-button tag="a" :href="router.resolve('/system').href" size="small" quaternary>系统设置</n-button></n-space></template>
       <n-statistic label="电量">{{ battPct === null ? '—' : battPct + '%' }}</n-statistic>
       <n-progress v-if="battPct !== null" type="line" :percentage="battPct" :status="battPct < 20 ? 'error' : 'success'" style="margin-top:10px" />
     </n-card>
     <n-card title="已连接设备" class="clients-card">
-      <template #header-extra><n-button size="small" quaternary @click="router.push('/devices')">管理设备</n-button></template>
+      <template #header-extra><n-button tag="a" :href="router.resolve('/devices').href" size="small" quaternary>管理设备</n-button></template>
       <n-space :size="24">
         <n-statistic label="主网络">{{ s.sta_count ?? '—' }} 台</n-statistic>
         <n-statistic label="访客网络">{{ s.m_sta_count ?? '—' }} 台</n-statistic>
@@ -160,13 +160,13 @@ const onSigToggle = names => {
     </div>
 
     <n-card title="在线设备">
-      <template #header-extra><n-button size="small" quaternary @click="router.push('/devices')">设备管理</n-button></template>
+      <template #header-extra><n-button tag="a" :href="router.resolve('/devices').href" size="small" quaternary>设备管理</n-button></template>
       <n-alert v-if="homeError" type="warning">{{ homeError }}</n-alert>
       <n-data-table :columns="stationCols" :data="stations" :pagination="false" size="small" />
     </n-card>
 
     <n-card title="信号详情" size="small">
-      <template #header-extra><n-button size="small" quaternary @click="router.push('/device-info')">设备信息</n-button></template>
+      <template #header-extra><n-button tag="a" :href="router.resolve('/device-info').href" size="small" quaternary>设备信息</n-button></template>
       <n-collapse :expanded-names="sigOpen" @update:expanded-names="onSigToggle">
         <n-collapse-item name="sig" title="RSSI / RSCP / RSRP 原始值">
           <span class="tip" style="margin-top:0">数值为设备原始上报</span>

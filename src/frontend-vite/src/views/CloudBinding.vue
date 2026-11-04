@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { NCard, NInput, NButton, NSpace, NAlert, NTag, NCheckbox, useMessage, useDialog } from 'naive-ui'
 import { api, MOCK } from '../api'
+import { store } from '../store'
 
 const message = useMessage(), dialog = useDialog()
 const loading = ref(false), saving = ref(false)
@@ -13,6 +14,7 @@ async function load() {
   try {
     if (MOCK) throw new Error('演示模式无法访问云端绑定设置')
     state.value = await api.cloudBinding()
+    store.cloudBound = !!state.value.bound
     domain.value = state.value.base_url || ''
     deleteAfterUpload.value = !!state.value.delete_after_upload
   } catch (e) { message.error(e.message || '读取绑定状态失败') }
@@ -33,6 +35,7 @@ async function bind() {
   saving.value = true
   try {
     state.value = await api.saveCloudBinding({ enabled: true, base_url, api_token: token.value.trim(), delete_after_upload: deleteAfterUpload.value })
+    store.cloudBound = !!state.value.bound
     domain.value = state.value.base_url
     token.value = ''
     message.success(state.value.agent_running ? '云端已绑定，agent 已启动' : '云端绑定已保存')
@@ -50,6 +53,7 @@ function unbind() {
       saving.value = true
       try {
         state.value = await api.saveCloudBinding({ enabled: false })
+        store.cloudBound = !!state.value.bound
         domain.value = ''; token.value = ''; deleteAfterUpload.value = false
         message.success('已切换到本地模式，agent 已停止')
         await load()

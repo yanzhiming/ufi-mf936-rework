@@ -41,7 +41,7 @@ verify() {
 (verify) || { echo 'release integrity check failed' >&2; exit 1; }
 [ -f "$stage/www/index.html" ] && [ -f "$stage/bin/ss-api" ] && [ -f "$stage/bin/switch-release" ] && [ -f "$stage/bin/pid-match" ] || exit 1
 if [ "$mode" != rollback ]; then
-  [ -f "$stage/bin/ip-ready" ] && [ -f "$stage/bin/boot.sh" ] && [ -f "$stage/bin/api-launch.sh" ] && [ -f "$stage/bin/agent-launch.sh" ] && [ -f "$stage/bin/local-dns.sh" ] || exit 1
+  [ -f "$stage/bin/ip-ready" ] && [ -f "$stage/bin/boot.sh" ] && [ -f "$stage/bin/api-launch.sh" ] && [ -f "$stage/bin/agent-launch.sh" ] && [ -f "$stage/bin/stock-shortcuts.sh" ] || exit 1
 chmod 755 "$stage/bin"/*
 for f in "$stage/www"/*; do
   [ -e "$f" ] || continue

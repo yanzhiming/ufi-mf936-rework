@@ -26,7 +26,7 @@ case "${1:-}" in
   "$D/current/bin/daemon-runner" /bin/sh "$D/current/bin/api-launch.sh" || exit 1
   sleep 2
   if ! running; then rm -f "$PID"; echo 'service failed; inspect logs/ss-api.log' >&2; exit 1; fi
-  echo 'service started'
+  echo 'service started (HTTP ports 8080 + 8081)'
   ;;
  stop)
   if running; then kill "$pid" || exit 1; sleep 1; if running; then echo 'service did not stop' >&2; exit 1; fi; fi

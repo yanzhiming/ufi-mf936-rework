@@ -2,7 +2,7 @@
  * AT 侧事实(见 src/control-service/at_sms.c):
  *   stat 取自 +CMGL:"REC UNREAD"/"REC READ"/"STO SENT"/"STO UNSENT";
  *   发送走 AT+CMGS,不写 SIM；ss-api 将成功发送记入设备本地 outbox，agent 负责云端补传;
- *   CSCS=UCS2 单条正文上限 70 个码元,非 BMP 字符固件侧会被替换为 U+FFFD。 */
+ *   CSCS=UCS2 单条正文上限 70 个 16 位码元，emoji 按代理对计两个码元。 */
 
 /* REC* = 收件(左侧),STO SENT = 已存发件(右侧),STO UNSENT = 草稿(右侧标注) */
 export function statRole(stat) {
@@ -12,11 +12,18 @@ export function statRole(stat) {
   return 'out'
 }
 
-/* 发送校验:拒绝代理对(设备端会变成 U+FFFD),UCS2 单条 70 码元上限 */
+/* 发送校验:允许有效代理对（emoji），拒绝孤立代理项；UCS2 按 16 位码元计数 */
 export function validateAtSmsText(text) {
   if (typeof text !== 'string' || !text.trim()) throw Error('请输入短信内容')
-  if (/[\uD800-\uDFFF]/.test(text)) throw Error('设备编码不支持表情或其他非 BMP 字符')
-  if (Array.from(text).length > 70) throw Error('单条短信最多 70 个字符（UCS2 编码）')
+  for (let i = 0; i < text.length; i++) {
+    const unit = text.charCodeAt(i)
+    if (unit >= 0xD800 && unit <= 0xDBFF) {
+      const low = text.charCodeAt(i + 1)
+      if (low < 0xDC00 || low > 0xDFFF) throw Error('短信包含无效 Unicode 字符')
+      i++
+    } else if (unit >= 0xDC00 && unit <= 0xDFFF) throw Error('短信包含无效 Unicode 字符')
+  }
+  if (text.length > 70) throw Error('单条短信最多 70 个 UCS2 码元')
 }
 
 /* "yy/MM/DD,HH:MM:SS±zz" → "MM-DD HH:MM";解析失败原样返回 */

@@ -8,6 +8,7 @@ let pollInFlight = null
 
 export const store = reactive({
   loggedIn: false,
+  cloudBound: false,
   status: {
     signalbar: 0, network_type: '—', network_provider: '—', ppp_status: '—',
     wan_ipaddr: '—', m_SSID: '—', m_MAX_Access_num: 0,

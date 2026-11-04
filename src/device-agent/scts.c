@@ -1,7 +1,8 @@
 /* scts.c - SCTS（Service Centre Time Stamp）解析（P1-3）
  *
  * text 模式下 AT+CMGL 第 5 引号字段与 ss-api /api/sms/list 的 "date" 字段
- * 形如 "yy/MM/dd,hh:mm:ss±zz"：时区 ±zz 为 2 位（小时）或 4 位（hhmm）数字。
+ * 形如 "yy/MM/dd,hh:mm:ss±zz"：时区 ±zz 为 2 位（15 分钟单位，TS 23.040
+ * SCTS，+32=UTC+8）或 4 位（hhmm）数字。
  * 此前两端后端直接用 now_ms() 充当短信时间，与真实到达时间可差数小时；
  * 现统一解析 SCTS，失败由调用方回退当前时间并告警。AT 与 HTTP 后端共用。
  */
@@ -29,21 +30,26 @@ long long parse_scts_ms(const char *s) {
     if (yy < 0 || mo < 1 || mo > 12 || dd < 1 || dd > 31 ||
         hh < 0 || hh > 23 || mi < 0 || mi > 59 || ss < 0 || ss > 59) return -1;
 
-    /* 时区：±zz（小时）或 ±zzzz（hhmm），缺省视为格式损坏 */
+    /* 时区：±zz（15 分钟为单位，TS 23.040 SCTS，如 +32=UTC+8）
+     * 或 ±zzzz（hhmm），缺省视为格式损坏 */
     char sign = s[sizeof mask - 1];
     if (sign != '+' && sign != '-') return -1;
     const char *tz = s + sizeof mask;
     size_t tl = strlen(tz);
     int tzh, tzm = 0;
     if (tl == 2) {
-        tzh = two_digits(tz);
+        int q = two_digits(tz);
+        if (q < 0 || q > 56) return -1;
+        tzh = q / 4;
+        tzm = (q % 4) * 15;
     } else if (tl == 4) {
         tzh = two_digits(tz);
         tzm = two_digits(tz + 2);
+        if (tzh < 0 || tzh > 23 || tzm < 0 || tzm > 59) return -1;
     } else {
         return -1;
     }
-    if (tzh < 0 || tzm < 0 || tzm > 59) return -1;
+    if (tzh < 0 || tzm < 0) return -1;
 
     /* 两位年份：70-99 → 19xx，否则 20xx（SCTS 记录过去到达时间） */
     int year = (yy >= 70) ? 1900 + yy : 2000 + yy;

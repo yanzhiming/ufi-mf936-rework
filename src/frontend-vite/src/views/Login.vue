@@ -82,7 +82,7 @@ async function logout() { await api.logout(); store.loggedIn=false; mode.value='
 onMounted(async () => {
   timer=setInterval(()=>{now.value=Date.now()},1000)
   if (store.loggedIn) { if (SMS_ONLY) { mode.value='ready'; await router.replace('/sms'); return }; mode.value='checking'; await retryStatus(); return }
-  if (!MOCK && sessionStorage.getItem('uhi')) {
+  if (!MOCK && (sessionStorage.getItem('uhi') || document.cookie.split(';').some(item => item.trim().startsWith('UFIControlToken=')))) {
     try {
       const j = await api.status('loginfo')
       if (j.loginfo==='ok') { store.loggedIn=true; if (SMS_ONLY) { mode.value='ready'; await router.replace('/sms') } else { mode.value='checking'; await retryStatus() } }

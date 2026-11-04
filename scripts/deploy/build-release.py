@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Assemble a release directory without credentials or device writes.
 
-Shadowsocks has been removed from the project (2026-11-02): a release now
-contains only the management UI, the control service and its boot helpers.
+The current release contains one ss-api process serving the full admin UI on
+8080 and the SMS-only UI on 8081, plus the boot/daemon helpers.
 """
 import argparse
 import hashlib
@@ -31,9 +31,9 @@ try:
     (out / 'bin').mkdir()
     shutil.copytree(ui, out / 'www', symlinks=True)
     shutil.copy2(api, out / 'bin/ss-api')
-    shutil.copy2(api, out / 'bin/ss-sms-api')
-    for name in ('activate', 'manage', 'sms-manage', 'sms-launch', 'local-dns', 'boot'):
+    for name in ('activate', 'manage', 'agent-launch', 'api-launch', 'stock-shortcuts', 'boot'):
         shutil.copy2(here / f'{name}.sh', out / f'bin/{name}.sh')
+    shutil.copy2(here / 'stock-login-mobile.css', out / 'bin/stock-login-mobile.css')
     shutil.copy2(here / 'agent-control.sh', out / 'bin/agent-control.sh')
     for name in ('switch-release', 'pid-match', 'ip-ready', 'daemon-runner'):
         subprocess.run([args.cc, '-static', '-Os', '-Wall', '-Wextra', '-o',

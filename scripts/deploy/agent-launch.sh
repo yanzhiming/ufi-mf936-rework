@@ -3,6 +3,7 @@
 D=${SS_API_ROOT:-/mnt/userdata/proxy}
 BIN=$D/agent/mf936-agent
 CONF=$D/agent/mf936-agent.conf
-LOG=$D/agent/agent.log
+FOTA=${MF936_FOTA_ROOT:-/zfota/mf936-agent}
+LOG=$FOTA/agent.log
 echo "$$" > "$D/agent/agent.pid" || exit 1
 exec "$BIN" -f -c "$CONF" >> "$LOG" 2>&1

@@ -11,7 +11,7 @@
 - **指令状态机**（`cmd_state.json`）：`PENDING`（已认领待执行，崩溃后恢复执行）→ `EXEC_OK` / `EXEC_FAIL`（明确结果）→ `EXEC_UNKNOWN`（超时/中断，结果未知）→ `DONE`（回报成功，保留用于去重）。结果未知不自动重发；重复认领回报 `DUPLICATE_LOCAL`。`direction=out` 记录与结果回报失败都会在后续轮次补报。
 - **发送结果**：`sms_send` 返回 OK / FAIL（明确拒绝，如未得到 `>` 提示符、`+CMS ERROR`、服务不可达）/ UNKNOWN（超时或 IO 异常）。UNKNOWN 不当作失败重试，也不承诺恰好一次投递。
 - **收件筛选**：仅 `REC UNREAD`/`REC READ` 作为收件上报；已发（STO SENT）与草稿（STO UNSENT）不作为收件，不会被误报或删除。
-- 局域网本机 HTTP 后端仍不加密；云端 HTTPS 默认校验证书链与主机名（`ca_file` 可配 CA 路径，证书有效期依赖设备系统时间正确）。`tls_insecure=1` 只应用于隔离调试。无可用 CA 时 agent 拒绝连接，不会静默降级。
+- 局域网本机 HTTP 后端仍不加密；云端 HTTPS 使用 mbedTLS（TLS 1.2，ECDHE-RSA + AES-GCM），默认校验证书链与主机名（`ca_file` 可配 CA 路径，证书有效期依赖设备系统时间正确）。同一云端主机的 TCP+TLS 连接会复用（空闲 45 秒或服务端关闭后重连；复用失效时自动重连重试一次）。`tls_insecure=1` 只应用于隔离调试。无可用 CA 时 agent 拒绝连接，不会静默降级。
 
 ## 短信后端
 
@@ -22,10 +22,13 @@
 ## 构建与执行
 
 ```sh
-make -C src/device-agent          # 宿主程序，链接 libssl.so.3 和 libcrypto.so.3
+./scripts/deploy/build-mbedtls.sh # 构建 mbedTLS 3.6.2 静态库（host + ARMv6），产物在 build-artifacts/deps/mbedtls/
+make -C src/device-agent          # 宿主程序，静态链接 mbedTLS
 make -C src/device-agent test     # 单元与桩测试（独立临时目录，不触碰 /tmp 固定路径）
-make -C src/device-agent arm      # ARMv6 软浮点静态构建，需项目内 Zig 与 OpenSSL 静态库
+make -C src/device-agent arm      # ARMv6 软浮点静态构建（需项目内 Zig 与已构建的 ARM mbedTLS）
 ```
+
+mbedTLS 配置为 TLS 1.2 客户端最小集（[vendor/mbedtls_config_mf936.h](vendor/mbedtls_config_mf936.h)），库与 agent 必须使用同一份配置。云端根证书可只部署 `scripts/device/certs/digicert-global-root-g2.pem`（约 1.3 KB），避免解析整包系统 CA。
 
 `make test` 运行两组测试：`test_selftest`（JSON/HMAC/store 状态机/配置解析/云端判定）与 `test_cloud`（用桩模拟云端 4xx/业务失败、网络超时、重试与 401，验证只有 2xx+`ok=true` 才确认上报）。测试使用 `mkdtemp` 独立临时目录。栈预算：大缓冲为静态分配，主调用链最深约 17 KB（`-fstack-usage` 宿主上界），远低于设备历史记录的 128 KiB 软限制；实测峰值仍应在目标机确认。
 

@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted, h } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { NLayout, NLayoutSider, NLayoutContent, NMenu, NTag, NButton, NSpace, NDrawer, NDrawerContent, NIcon, NScrollbar } from 'naive-ui'
 import { HomeOutline, PeopleOutline, ChatbubbleEllipsesOutline, BarChartOutline, SettingsOutline, HardwareChipOutline, CloudOutline, BuildOutline, WifiOutline, CellularOutline, ShieldCheckmarkOutline, BusinessOutline } from '@vicons/ionicons5'
 import { store } from '../store'
@@ -9,7 +9,8 @@ import { capabilities } from '../capabilities'
 
 const route = useRoute(), router = useRouter()
 const stockUrl = `http://${location.hostname}/index.html`
-const active = computed(() => route.path)
+const pagePath = computed(() => route.path === '/messaging' || route.path.startsWith('/messaging/') ? '/messaging' : route.path)
+const active = pagePath
 const icon = component => () => h(NIcon, { size: 18 }, { default: () => h(component) })
 const menuOptions = [
   { label: '总览', key: '/', icon: icon(HomeOutline) },
@@ -44,7 +45,7 @@ const parentByPath = {
   '/cloud-binding': 'g-cloud'
 }
 const expandedKeys = ref([])
-watch(() => route.path, path => { expandedKeys.value = parentByPath[path] ? [parentByPath[path]] : [] }, { immediate: true })
+watch(pagePath, path => { expandedKeys.value = parentByPath[path] ? [parentByPath[path]] : [] }, { immediate: true })
 const pageInfo = {
   '/': ['设备总览', '查看网络连接、流量和在线设备'], '/devices': ['已连接设备', '管理连接到无线网络的设备'],
   '/messaging': ['短信', '查看和管理设备短信'], '/device-info': ['设备信息', '查看设备与网络的详细状态'],
@@ -56,7 +57,7 @@ const pageInfo = {
   '/diagnostics': ['系统诊断', '查看资源占用、运行服务并执行只读诊断指令'],
   '/welcome': ['首次配置', '仅在设备首次启用时自动显示']
 }
-const title = computed(() => pageInfo[route.path] || ['设备管理', '管理您的随身 Wi-Fi'])
+const title = computed(() => pageInfo[pagePath.value] || ['设备管理', '管理您的随身 Wi-Fi'])
 const statusData = computed(() => store.status)
 const batteryPct = computed(() => {
   const raw = [statusData.value.battery_vol_percent, statusData.value.battery_capacity]
@@ -79,12 +80,20 @@ const topbarStatus = computed(() => {
   }
   return connection[s.ppp_status] || { label: '设备在线', tone: 'connected' }
 })
-const onMenu = key => { if (typeof key === 'string' && key.startsWith('/')) { router.push(key); drawer.value = false } }
 const logout = async () => { await api.logout(); store.loggedIn = false; store.invalidatePoll(); await router.push('/login') }
+async function refreshCloudBinding() {
+  if (MOCK) { store.cloudBound = false; return }
+  try { store.cloudBound = !!(await api.cloudBinding()).bound }
+  catch { store.cloudBound = false }
+}
 const isDesktop = ref(window.innerWidth >= 768), drawer = ref(false)
+const renderMenuLabel = option => {
+  if (typeof option.key !== 'string' || !option.key.startsWith('/')) return option.label
+  return h(RouterLink, { to: option.key, class: 'menu-route-link', onClick: () => { drawer.value = false } }, { default: () => option.label })
+}
 const mq = window.matchMedia('(min-width: 768px)')
 const onMq = e => { isDesktop.value = e.matches; if (e.matches) drawer.value = false }
-onMounted(() => mq.addEventListener('change', onMq))
+onMounted(() => { mq.addEventListener('change', onMq); refreshCloudBinding() })
 onUnmounted(() => mq.removeEventListener('change', onMq))
 </script>
 
@@ -94,7 +103,7 @@ onUnmounted(() => mq.removeEventListener('change', onMq))
       <div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 9c5-5 13-5 18 0M6.5 12.5c3-3 8-3 11 0M10 16c1-1 3-1 4 0M12 19h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span><strong>UFi 控制台</strong><small>MF936 设备管理</small></span></div>
       <div class="nav-caption">管理菜单</div>
       <n-scrollbar class="sidebar-menu-scroll">
-        <n-menu v-model:expanded-keys="expandedKeys" :value="active" :options="menuOptions" :indent="18" accordion @update:value="onMenu" />
+        <n-menu v-model:expanded-keys="expandedKeys" :value="active" :options="menuOptions" :render-label="renderMenuLabel" :indent="18" accordion />
       </n-scrollbar>
       <div class="sidebar-footer"><span class="sidebar-dot"></span> 本地设备管理</div>
     </n-layout-sider>
@@ -113,19 +122,19 @@ onUnmounted(() => mq.removeEventListener('change', onMq))
           </span>
           <n-tag v-if="MOCK" type="warning" size="small" round>演示模式</n-tag>
           <a class="topbar-stock" :href="stockUrl">原厂后台</a>
-          <n-button quaternary size="small" @click="router.push('/cloud-binding')">云端绑定</n-button>
+          <router-link class="topbar-cloud" to="/cloud-binding">{{ store.cloudBound ? '已连接云端' : '云端绑定' }}</router-link>
           <n-button quaternary size="small" @click="logout">退出</n-button>
         </n-space>
       </header>
-      <n-layout-content class="page-scroll" :native-scrollbar="false">
-        <main class="page-content">
+      <n-layout-content class="page-scroll" :class="{ 'page-scroll-messaging': route.path === '/messaging' || route.path.startsWith('/messaging/') }" :native-scrollbar="false">
+        <main class="page-content" :class="{ 'page-content-messaging': route.path === '/messaging' || route.path.startsWith('/messaging/') }">
           <router-view />
         </main>
       </n-layout-content>
     </n-layout>
     <n-drawer v-model:show="drawer" placement="left" :width="260">
       <n-drawer-content title="UFi 控制台" :native-scrollbar="false">
-        <n-menu v-model:expanded-keys="expandedKeys" :value="active" :options="menuOptions" :indent="18" accordion @update:value="onMenu" />
+        <n-menu v-model:expanded-keys="expandedKeys" :value="active" :options="menuOptions" :render-label="renderMenuLabel" :indent="18" accordion />
       </n-drawer-content>
     </n-drawer>
   </n-layout>
@@ -133,4 +142,6 @@ onUnmounted(() => mq.removeEventListener('change', onMq))
 
 <style scoped>
 .sidebar-menu-scroll { flex: 1; min-height: 0; }
+:deep(.menu-route-link) { color: inherit; text-decoration: none; }
+.topbar-cloud { color: inherit; text-decoration: none; white-space: nowrap; }
 </style>

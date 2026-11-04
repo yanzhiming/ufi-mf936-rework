@@ -114,37 +114,65 @@ static int at_command(const char *cmd, char *resp, size_t resp_cap, int timeout_
 }
 
 /* ---------- 编码转换 ---------- */
-/* UCS2 hex 字符串 → UTF-8；hex 损坏返回 -1（调用方回退原样） */
+static int sms_hex_u16(const char *hex, size_t pos, unsigned *out) {
+    unsigned value = 0;
+    for (size_t i = 0; i < 4; i++) {
+        char h = hex[pos + i];
+        value <<= 4;
+        if (h >= '0' && h <= '9') value |= (unsigned)(h - '0');
+        else if (h >= 'a' && h <= 'f') value |= (unsigned)(h - 'a' + 10);
+        else if (h >= 'A' && h <= 'F') value |= (unsigned)(h - 'A' + 10);
+        else return -1;
+    }
+    *out = value;
+    return 0;
+}
+
+static int sms_utf8_put(char *out, size_t cap, size_t *used, unsigned cp) {
+    unsigned char bytes[4];
+    size_t count;
+    if (cp <= 0x7F) { bytes[0] = (unsigned char)cp; count = 1; }
+    else if (cp <= 0x7FF) {
+        bytes[0] = (unsigned char)(0xC0 | (cp >> 6));
+        bytes[1] = (unsigned char)(0x80 | (cp & 0x3F)); count = 2;
+    } else if (cp <= 0xFFFF) {
+        bytes[0] = (unsigned char)(0xE0 | (cp >> 12));
+        bytes[1] = (unsigned char)(0x80 | ((cp >> 6) & 0x3F));
+        bytes[2] = (unsigned char)(0x80 | (cp & 0x3F)); count = 3;
+    } else {
+        bytes[0] = (unsigned char)(0xF0 | (cp >> 18));
+        bytes[1] = (unsigned char)(0x80 | ((cp >> 12) & 0x3F));
+        bytes[2] = (unsigned char)(0x80 | ((cp >> 6) & 0x3F));
+        bytes[3] = (unsigned char)(0x80 | (cp & 0x3F)); count = 4;
+    }
+    if (*used + count >= cap) return -1;
+    memcpy(out + *used, bytes, count);
+    *used += count;
+    return 0;
+}
+
+/* UTF-16BE/UCS2 hex → UTF-8；emoji 代理对组合成四字节 UTF-8。 */
 static int ucs2hex_to_utf8(const char *hex, char *out, size_t out_cap) {
-    size_t n = 0;
-    size_t hl = strlen(hex);
-    if (hl % 4 != 0 || hl == 0) return -1;
-    for (size_t i = 0; i + 4 <= hl; i += 4) {
-        unsigned cp = 0;
-        for (int k = 0; k < 4; k++) {
-            char h = hex[i + k];
-            cp <<= 4;
-            if (h >= '0' && h <= '9') cp |= (unsigned)(h - '0');
-            else if (h >= 'a' && h <= 'f') cp |= (unsigned)(h - 'a' + 10);
-            else if (h >= 'A' && h <= 'F') cp |= (unsigned)(h - 'A' + 10);
-            else return -1;
-        }
-        if (n + 4 > out_cap) break;
-        if (cp < 0x80) out[n++] = (char)cp;
-        else if (cp < 0x800) {
-            out[n++] = (char)(0xC0 | (cp >> 6));
-            out[n++] = (char)(0x80 | (cp & 0x3F));
-        } else {
-            out[n++] = (char)(0xE0 | (cp >> 12));
-            out[n++] = (char)(0x80 | ((cp >> 6) & 0x3F));
-            out[n++] = (char)(0x80 | (cp & 0x3F));
-        }
+    size_t n = 0, hl = strlen(hex);
+    if (hl % 4 != 0 || hl == 0 || out_cap == 0) return -1;
+    for (size_t i = 0; i < hl; i += 4) {
+        unsigned cp;
+        if (sms_hex_u16(hex, i, &cp) != 0) return -1;
+        if (cp >= 0xD800 && cp <= 0xDBFF) {
+            unsigned low;
+            if (i + 8 <= hl && sms_hex_u16(hex, i + 4, &low) == 0 && low >= 0xDC00 && low <= 0xDFFF) {
+                cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+                i += 4;
+            } else cp = 0xFFFD;
+        } else if (cp >= 0xDC00 && cp <= 0xDFFF) cp = 0xFFFD;
+        if (cp == 0) continue;
+        if (sms_utf8_put(out, out_cap, &n, cp) != 0) return -1;
     }
     out[n] = 0;
     return 0;
 }
 
-/* UTF-8 → UCS2 hex 字符串（调用方 free） */
+/* UTF-8 → UTF-16BE/UCS2 hex 字符串（调用方 free） */
 static char *utf8_to_ucs2hex(const char *utf8) {
     size_t cap = strlen(utf8) * 4 + 8;
     char *out = malloc(cap);
@@ -161,8 +189,13 @@ static char *utf8_to_ucs2hex(const char *utf8) {
         for (int i = 1; i < len && p[i]; i++)
             cp = (cp << 6) | (p[i] & 0x3F);
         p += len;
-        if (cp > 0xFFFF) cp = 0xFFFD;
-        n += (size_t)snprintf(out + n, cap - n, "%04X", cp);
+        if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) cp = 0xFFFD;
+        if (cp > 0xFFFF) {
+            unsigned value = cp - 0x10000;
+            unsigned high = 0xD800 + (value >> 10);
+            unsigned low = 0xDC00 + (value & 0x3FF);
+            n += (size_t)snprintf(out + n, cap - n, "%04X%04X", high, low);
+        } else n += (size_t)snprintf(out + n, cap - n, "%04X", cp);
     }
     out[n] = 0;
     return out;

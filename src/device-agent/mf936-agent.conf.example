@@ -13,6 +13,7 @@ require_sign = 0
 
 # ---- TLS（审查修复 #4：默认校验证书链与主机名）----
 # CA 证书链 PEM；留空使用设备发行版默认路径（/etc/ssl/certs/ca-certificates.crt）。
+# 云端根证书可用 scripts/device/certs/digicert-global-root-g2.pem（约 1.3 KB）。
 # 设备需保证系统时间正确（NTP），否则证书有效期校验会失败。
 ca_file =
 # 仅限隔离调试：1=跳过证书与主机名校验（启动时会打印告警），严禁在生产使用

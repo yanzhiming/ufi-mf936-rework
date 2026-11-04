@@ -5,6 +5,7 @@
  * 网络错误、超时、5xx、429 为"可重试失败"。401 单独区分以便告警换令牌。
  */
 #include "agent.h"
+#include <ctype.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -185,6 +186,18 @@ int cloud_upload_message(const sms_msg_t *m, bool *duplicate, bool *permfail) {
 /* ---- 上报发出的短信（direction=out，指令执行后调用） ---- */
 int cloud_upload_out(const sms_msg_t *m) {
     return upload_internal(m, "out", NULL, NULL);
+}
+
+int cloud_delete_message(const char *id) {
+    if (!id || !*id || strlen(id) >= 64) return -1;
+    for (const char *p=id; *p; ++p) if (!(isalnum((unsigned char)*p) || *p=='_' || *p=='-')) return -1;
+    char path[160];
+    if (snprintf(path, sizeof path, "/api/messages/%s", id) >= (int)sizeof path) return -1;
+    long status = 0;
+    int cls = CLOUD_RETRY;
+    int rc = request_retry("DELETE", path, NULL, 1, NULL, &status, &cls);
+    if (rc == 0 || status == 404) return 0; /* idempotent retry after cloud delete */
+    return -1;
 }
 
 /* 给设备本地后台提供同一设备令牌可见的云端短信快照。令牌只留在 agent

@@ -59,6 +59,7 @@ static int      g_cache_valid;
 static char     g_cmgl_buf[RESP_CAP];  /* 最近一次 CMGL 原始响应（解析工作区） */
 static char     g_cmgl_hex[8192];      /* 正在解析的消息正文 hex 拼接区 */
 static char     g_last_cms_error[64];  /* 最近一次 CMGL 的基带错误码 */
+static char     g_last_sms_error[128]; /* 最近一次短信读取配置/命令错误 */
 
 /* 测试可调超时（仅测试注入用；0=默认值） */
 static int send_timeout_ms(void) {
@@ -113,64 +114,71 @@ static int err_json(char *out, size_t cap, const char *msg) {
     return -1;
 }
 
-/* UCS2 hex → UTF-8；hex 损坏返回 -1 */
+static int hex_u16(const char *hex, size_t pos, unsigned *out) {
+    unsigned value = 0;
+    for (size_t i = 0; i < 4; i++) {
+        const char c = hex[pos + i];
+        unsigned digit;
+        if (c >= '0' && c <= '9') digit = (unsigned)(c - '0');
+        else if (c >= 'a' && c <= 'f') digit = (unsigned)(c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F') digit = (unsigned)(c - 'A' + 10);
+        else return -1;
+        value = (value << 4) | digit;
+    }
+    *out = value;
+    return 0;
+}
+
+static int utf8_put_cp(char *out, size_t cap, size_t *used, unsigned cp) {
+    unsigned char bytes[4];
+    size_t count;
+    if (cp <= 0x7F) { bytes[0] = (unsigned char)cp; count = 1; }
+    else if (cp <= 0x7FF) {
+        bytes[0] = (unsigned char)(0xC0 | (cp >> 6));
+        bytes[1] = (unsigned char)(0x80 | (cp & 0x3F)); count = 2;
+    } else if (cp <= 0xFFFF) {
+        bytes[0] = (unsigned char)(0xE0 | (cp >> 12));
+        bytes[1] = (unsigned char)(0x80 | ((cp >> 6) & 0x3F));
+        bytes[2] = (unsigned char)(0x80 | (cp & 0x3F)); count = 3;
+    } else {
+        bytes[0] = (unsigned char)(0xF0 | (cp >> 18));
+        bytes[1] = (unsigned char)(0x80 | ((cp >> 12) & 0x3F));
+        bytes[2] = (unsigned char)(0x80 | ((cp >> 6) & 0x3F));
+        bytes[3] = (unsigned char)(0x80 | (cp & 0x3F)); count = 4;
+    }
+    if (*used + count >= cap) return -1;
+    memcpy(out + *used, bytes, count);
+    *used += count;
+    return 0;
+}
+
+/* UTF-16BE/UCS2 hex → UTF-8；合并代理对，孤立代理项显示替换符。 */
 static int ucs2hex_to_utf8_checked(const char *hex, char *out, size_t cap) {
     size_t n = 0, hl = strlen(hex);
-    if (hl == 0 || hl % 4 != 0) return -1;
-    for (size_t i = 0; i + 4 <= hl && n + 4 < cap; i += 4) {
-        unsigned cp = 0;
-        for (int k = 0; k < 4; k++) {
-            char c = hex[i + k]; unsigned v;
-            if (c >= '0' && c <= '9') v = (unsigned)(c - '0');
-            else if (c >= 'a' && c <= 'f') v = (unsigned)(c - 'a' + 10);
-            else if (c >= 'A' && c <= 'F') v = (unsigned)(c - 'A' + 10);
-            else return -1;
-            cp = (cp << 4) | v;
-        }
-        if (cp < 0x80) out[n++] = (char)cp;
-        else if (cp < 0x800) {
-            out[n++] = (char)(0xC0 | (cp >> 6));
-            out[n++] = (char)(0x80 | (cp & 0x3F));
-        } else {
-            out[n++] = (char)(0xE0 | (cp >> 12));
-            out[n++] = (char)(0x80 | ((cp >> 6) & 0x3F));
-            out[n++] = (char)(0x80 | (cp & 0x3F));
-        }
+    if (hl == 0 || hl % 4 != 0 || cap == 0) return -1;
+    for (size_t i = 0; i < hl; i += 4) {
+        unsigned cp;
+        if (hex_u16(hex, i, &cp) != 0) return -1;
+        if (cp >= 0xD800 && cp <= 0xDBFF) {
+            unsigned low;
+            if (i + 8 <= hl && hex_u16(hex, i + 4, &low) == 0 && low >= 0xDC00 && low <= 0xDFFF) {
+                cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+                i += 4;
+            } else cp = 0xFFFD;
+        } else if (cp >= 0xDC00 && cp <= 0xDFFF) cp = 0xFFFD;
+        if (cp == 0) continue;
+        if (utf8_put_cp(out, cap, &n, cp) != 0) return -1;
     }
     out[n] = 0;
     return 0;
 }
 
-/* 兼容旧语义的宽容版本：损坏输入截断而非失败（正文解析用） */
+/* 容错版本：非法十六进制正文回退原始内容；正常代理对按 UTF-8 输出。 */
 static void ucs2hex_to_utf8(const char *hex, char *out, size_t cap) {
-    if (ucs2hex_to_utf8_checked(hex, out, cap) != 0) {
-        size_t n = 0, hl = strlen(hex);
-        for (size_t i = 0; i + 4 <= hl && n + 4 < cap; i += 4) {
-            unsigned cp = 0;
-            for (int k = 0; k < 4; k++) {
-                char c = hex[i + k]; unsigned v;
-                if (c >= '0' && c <= '9') v = (unsigned)(c - '0');
-                else if (c >= 'a' && c <= 'f') v = (unsigned)(c - 'a' + 10);
-                else if (c >= 'A' && c <= 'F') v = (unsigned)(c - 'A' + 10);
-                else { i = hl; cp = 0; break; }
-                cp = (cp << 4) | v;
-            }
-            if (!cp) continue;
-            if (cp < 0x80) out[n++] = (char)cp;
-            else if (cp < 0x800) {
-                out[n++] = (char)(0xC0 | (cp >> 6));
-                out[n++] = (char)(0x80 | (cp & 0x3F));
-            } else {
-                out[n++] = (char)(0xE0 | (cp >> 12));
-                out[n++] = (char)(0x80 | ((cp >> 6) & 0x3F));
-                out[n++] = (char)(0x80 | (cp & 0x3F));
-            }
-        }
-        out[n] = 0;
-    }
+    if (ucs2hex_to_utf8_checked(hex, out, cap) != 0) snprintf(out, cap, "%s", hex);
 }
 
-/* UTF-8 → UCS2 hex（malloc，调用方 free；非 BMP 一律替换 U+FFFD） */
+/* UTF-8 → UTF-16BE/UCS2 hex（malloc，调用方 free） */
 static char *utf8_to_ucs2hex(const char *utf8) {
     size_t cap = strlen(utf8) * 4 + 8, n = 0;
     char *out = malloc(cap);
@@ -184,9 +192,14 @@ static char *utf8_to_ucs2hex(const char *utf8) {
         else cp = *p;
         for (int i = 1; i < len && p[i]; i++) cp = (cp << 6) | (p[i] & 0x3F);
         p += len;
-        if (cp > 0xFFFF || (cp >= 0xD800 && cp <= 0xDFFF)) cp = 0xFFFD;
+        if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) cp = 0xFFFD;
         if (!cp) cp = 0xFFFD;
-        n += (size_t)snprintf(out + n, cap - n, "%04X", cp);
+        if (cp > 0xFFFF) {
+            unsigned value = cp - 0x10000;
+            unsigned high = 0xD800 + (value >> 10);
+            unsigned low = 0xDC00 + (value & 0x3FF);
+            n += (size_t)snprintf(out + n, cap - n, "%04X%04X", high, low);
+        } else n += (size_t)snprintf(out + n, cap - n, "%04X", cp);
     }
     out[n] = 0;
     return out;
@@ -429,12 +442,25 @@ static int parse_cmgl_into_cache(void) {
 static int refresh_cache(void) {
     static char resp[RESP_CAP];
     g_last_cms_error[0] = 0;
+    g_last_sms_error[0] = 0;
+    /* SMS mode and charset can be changed by another AT client. Reassert them
+     * on the exact port used for listing instead of relying only on startup. */
+    if (at_simple("AT+CMGF=1", INIT_TIMEOUT_MS)) {
+        snprintf(g_last_sms_error, sizeof g_last_sms_error, "AT+CMGF=1 rejected");
+        return 3;
+    }
+    if (at_simple("AT+CSCS=\"UCS2\"", INIT_TIMEOUT_MS)) {
+        snprintf(g_last_sms_error, sizeof g_last_sms_error, "AT+CSCS=UCS2 rejected");
+        return 3;
+    }
     /* CPMS state is per AT channel and may be changed by another modem client.
      * Always choose the normal SMS store on the actual ss-api port immediately
      * before CMGL; a host-side ttyUSB CPMS change does not affect /dev/rpm1. */
     if (at_simple("AT+CPMS=\"SM\",\"SM\",\"SM\"", INIT_TIMEOUT_MS) &&
-        at_simple("AT+CPMS=\"ME\",\"ME\",\"ME\"", INIT_TIMEOUT_MS))
+        at_simple("AT+CPMS=\"ME\",\"ME\",\"ME\"", INIT_TIMEOUT_MS)) {
+        snprintf(g_last_sms_error, sizeof g_last_sms_error, "AT+CPMS SM and ME rejected");
         return 2;
+    }
     int rc = at_transact("AT+CMGL=\"ALL\"", resp, sizeof resp, LIST_TIMEOUT_MS, 0);
     if (rc < 0) { at_fail(); return -1; }
     if (rc > 0) {
@@ -503,7 +529,7 @@ static int at_sms_list_inner(int unread_only, char *out, size_t cap) {
     if (!g_cache_valid || time(NULL) - g_cache_ts >= cache_ttl()) {
         int rc = refresh_cache();
         if (rc < 0) return err_json(out, cap, "at unavailable");
-        if (rc == 2) return err_json(out, cap, "SMS storage selection failed on device AT port");
+        if (rc == 2 || rc == 3) return err_json(out, cap, g_last_sms_error);
         if (rc > 0) {
             char msg[128];
             if (g_last_cms_error[0]) snprintf(msg, sizeof msg, "CMS ERROR on list (%s)", g_last_cms_error);
@@ -523,7 +549,7 @@ int at_sms_unread(char *out, size_t cap) {
     if (!g_cache_valid || time(NULL) - g_cache_ts >= cache_ttl()) {
         int rc = refresh_cache();
         if (rc < 0) return err_json(out, cap, "at unavailable");
-        if (rc == 2) return err_json(out, cap, "SMS storage selection failed on device AT port");
+        if (rc == 2 || rc == 3) return err_json(out, cap, g_last_sms_error);
         if (rc > 0) {
             char msg[128];
             if (g_last_cms_error[0]) snprintf(msg, sizeof msg, "CMS ERROR on list (%s)", g_last_cms_error);

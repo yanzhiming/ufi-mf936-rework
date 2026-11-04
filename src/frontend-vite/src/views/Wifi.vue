@@ -99,12 +99,34 @@ const toggleGuest = v => {
 // 表单中未暴露的值须来自设备；若初始读取不完整，不以表单默认值提交。
 const readBasicForWrite = async guest => {
   const keys = guest
-    ? ['m_SSID', 'm_HideSSID', 'm_MAX_Access_num', 'm_AuthMode', 'm_EncrypType', 'm_NoForwarding', 'm_qrcode_display_switch']
-    : ['SSID1', 'HideSSID', 'MAX_Access_num', 'AuthMode', 'EncrypType', 'NoForwarding', 'qrcode_display_switch']
+    ? ['m_SSID', 'm_HideSSID', 'm_MAX_Access_num', 'm_AuthMode', 'm_EncrypType', 'm_NoForwarding']
+    : ['SSID1', 'HideSSID', 'MAX_Access_num', 'AuthMode', 'EncrypType', 'NoForwarding']
+  const optional = guest ? 'm_qrcode_display_switch' : 'qrcode_display_switch'
   const missing = (obj, key) => obj[key] == null || String(obj[key]) === ''
-  if (keys.some(key => missing(d.value, key))) throw new Error('无线设置读取不完整，已取消保存，请刷新后重试')
-  const state = MOCK ? d.value : await api.status([...keys, 'WscModeOption'].join(','))
-  if ([...keys, 'WscModeOption'].some(key => missing(state, key))) throw new Error('无法确认当前无线设置，已取消保存')
+  const required = [...keys, 'WscModeOption']
+  const state = MOCK ? { ...d.value } : await api.status([...required, optional].join(','))
+  // Some firmware multi_data responses omit fields even when the individual
+  // goform command can read them. Retry only omitted fields before aborting.
+  if (!MOCK) {
+    const absent = required.filter(key => missing(state, key))
+    if (absent.length) {
+      const recovered = await Promise.all(absent.map(key => api.status(key).catch(() => ({}))))
+      absent.forEach((key, index) => {
+        if (!missing(recovered[index], key)) state[key] = recovered[index][key]
+      })
+    }
+    // QR-code display is unrelated to the editable SSID fields and may not
+    // exist in this firmware's response. Read it when available so it can be
+    // preserved, but never block an SSID save on this optional value.
+    if (missing(state, optional)) {
+      try {
+        const recovered = await api.status(optional)
+        if (!missing(recovered, optional)) state[optional] = recovered[optional]
+      } catch { /* omit the optional field from the write payload */ }
+    }
+  }
+  const absent = required.filter(key => missing(state, key))
+  if (absent.length) throw new Error(`无线设置仍无法确认（${absent.join(', ')}），已取消保存；请刷新后重试`)
   if (String(state.WscModeOption) === '1') throw new Error('WPS 开启时不能修改无线设置')
   return state
 }
@@ -119,14 +141,23 @@ const saveS1 = async () => {
     busy.value = true
     try {
       const current = await readBasicForWrite(false)
-      const body = { goformId: 'SET_WIFI_SSID1_SETTINGS', ssid: f.ssid.trim(), broadcastSsidEnabled: f.hide === '1' ? '0' : '1', MAX_Access_num: String(f.station), security_mode: f.auth, cipher: cipher(f.auth), NoForwarding: current.NoForwarding, qrcode_display_switch: current.qrcode_display_switch }
+      // The modem's HideSSID value is already the inverse of “broadcast”:
+      // 0 = broadcast enabled, 1 = hidden. The stock form forwards it as-is.
+      const body = { goformId: 'SET_WIFI_SSID1_SETTINGS', ssid: f.ssid.trim(), broadcastSsidEnabled: f.hide, MAX_Access_num: String(f.station), security_mode: f.auth, cipher: cipher(f.auth), NoForwarding: current.NoForwarding }
+      if (current.qrcode_display_switch != null && String(current.qrcode_display_switch) !== '') body.qrcode_display_switch = current.qrcode_display_switch
       if (isWpa(f.auth)) { body.security_shared_mode = cipher(f.auth); body.passphrase = b64e(f.pass) }
       else body.security_shared_mode = 'NONE'
       const result = await api.write(body)
       if (result.result !== 'success') throw new Error('设备未确认保存')
       const expected = { ...f }
       if (!await load()) throw new Error('设备已响应，但无法读回主网络设置')
-      if (s1.value.ssid !== expected.ssid.trim() || s1.value.hide !== expected.hide || s1.value.station !== expected.station || s1.value.auth !== expected.auth || (isWpa(expected.auth) && s1.value.pass !== expected.pass)) message.warning('主网络读回与提交值不一致，请核对')
+      const mismatches = []
+      if (s1.value.ssid !== expected.ssid.trim()) mismatches.push('SSID')
+      if (s1.value.hide !== expected.hide) mismatches.push('隐藏网络')
+      if (s1.value.station !== expected.station) mismatches.push('最大接入数')
+      if (s1.value.auth !== expected.auth) mismatches.push('加密方式')
+      if (isWpa(expected.auth) && s1.value.pass !== expected.pass) mismatches.push('WPA 密码')
+      if (mismatches.length) message.warning(`主网络读回不一致：${mismatches.join('、')}；请核对设备实际状态`)
       else message.success('主网络已保存并回读确认')
     } catch (e) { message.error(e.message || '保存失败') } finally { busy.value = false }
   }
@@ -142,7 +173,8 @@ const saveS2 = async () => {
   busy.value = true
   try {
     const current = await readBasicForWrite(true)
-    const body = { goformId: 'SET_WIFI_SSID2_SETTINGS', m_SSID: f.ssid.trim(), m_HideSSID: f.hide, m_MAX_Access_num: String(f.station), m_AuthMode: f.auth, cipher: cipher(f.auth), m_NoForwarding: current.m_NoForwarding, m_qrcode_display_switch: current.m_qrcode_display_switch }
+    const body = { goformId: 'SET_WIFI_SSID2_SETTINGS', m_SSID: f.ssid.trim(), m_HideSSID: f.hide, m_MAX_Access_num: String(f.station), m_AuthMode: f.auth, cipher: cipher(f.auth), m_NoForwarding: current.m_NoForwarding }
+    if (current.m_qrcode_display_switch != null && String(current.m_qrcode_display_switch) !== '') body.m_qrcode_display_switch = current.m_qrcode_display_switch
     if (isWpa(f.auth)) { body.m_EncrypType = cipher(f.auth); body.m_WPAPSK1 = b64e(f.pass) }
     else body.m_EncrypType = 'NONE'
     const result = await api.write(body)

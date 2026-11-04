@@ -164,16 +164,18 @@ int main(void) {
     printf("store dead letter ok\n");
 
     /* --- P1-3 SCTS 解析（"yy/MM/dd,hh:mm:ss±zz" → epoch 毫秒） --- */
-    /* 26/11/02,15:30:00+08 → 2026-11-02T07:30:00Z */
-    assert(parse_scts_ms("26/11/02,15:30:00+08") == 1793604600000LL);
+    /* 26/11/02,15:30:00+32 → +32 个 15 分钟 = UTC+8 → 2026-11-02T07:30:00Z */
+    assert(parse_scts_ms("26/11/02,15:30:00+32") == 1793604600000LL);
     assert(parse_scts_ms("26/11/02,15:30:00+0800") == 1793604600000LL); /* 4 位时区 */
     assert(parse_scts_ms("26/11/02,15:30:00-0530") == 1793653200000LL); /* 负时区 */
+    assert(parse_scts_ms("26/11/02,15:30:00+08") == 1793626200000LL);   /* 2 位 +08=UTC+2 */
     /* 损坏格式一律 -1，由调用方回退当前时间 */
     assert(parse_scts_ms("") == -1);
     assert(parse_scts_ms(NULL) == -1);
     assert(parse_scts_ms("26/11/02,15:30:00") == -1);        /* 缺时区 */
-    assert(parse_scts_ms("26-11-02 15:30:00+08") == -1);     /* 骨架不对 */
-    assert(parse_scts_ms("99/99/99,99:99:99+08") == -1);     /* 越界字段 */
+    assert(parse_scts_ms("26-11-02 15:30:00+32") == -1);     /* 骨架不对 */
+    assert(parse_scts_ms("99/99/99,99:99:99+32") == -1);     /* 越界字段 */
+    assert(parse_scts_ms("26/11/02,15:30:00+57") == -1);     /* 2 位时区超 56 */
     assert(parse_scts_ms("26/11/02,15:30:00+8") == -1);      /* 1 位时区 */
     printf("scts parse ok\n");
 

@@ -18,6 +18,7 @@
  * 调度：cfg->ss_api_url 非空 → HTTP 后端；否则回退 AT 直连（sms_at_*）。
  */
 #include "agent.h"
+#include <ctype.h>
 #include <unistd.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -179,9 +180,16 @@ static bool inbox_stat(const char *stat) {
 int sms_poll_inbox(sms_msg_t *out, int *device_index, int max) {
     if (!g_http) return sms_at_poll_inbox(out, device_index, max);
     static char resp[32768];
-    if (http_call("GET", "/api/sms/list?stat=all", NULL, resp, sizeof resp,
-                  HTTP_TIMEOUT_LIST_MS) != 0) {
-        LOG_W("sms_backend: /api/sms/list 请求失败");
+    int http_rc = http_call("GET", "/api/sms/list?stat=all", NULL, resp, sizeof resp,
+                            HTTP_TIMEOUT_LIST_MS);
+    if (http_rc != 0) {
+        /* The local ss-api returns a useful JSON error for AT/CMS failures.
+         * Preserve that reason in the agent log instead of hiding it as a
+         * generic transport failure. Log only the error field, never SMS data. */
+        jval_t *errj = json_parse(resp, strlen(resp));
+        const char *reason = json_get_str(errj, "error", "HTTP request failed");
+        LOG_W("sms_backend: /api/sms/list 失败 (rc=%d): %.96s", http_rc, reason);
+        json_free(errj);
         return -1;
     }
     jval_t *j = json_parse(resp, strlen(resp));
@@ -266,6 +274,32 @@ int sms_ack_outbox(const char *id) {
     int ok=json_get_bool(j,"ok",false);
     json_free(j);
     return ok?0:-1;
+}
+
+int sms_poll_cloud_deletes(char ids[][64], int max) {
+    if (!g_http || max <= 0) return 0;
+    static char resp[8192];
+    if (http_call("GET", "/api/cloud-deletes", NULL, resp, sizeof resp, HTTP_TIMEOUT_LIST_MS) != 0) return -1;
+    jval_t *j=json_parse(resp,strlen(resp));
+    if (!j || !json_get_bool(j,"ok",false)) { json_free(j); return -1; }
+    jval_t *arr=json_obj_get(j,"ids"); int count=0;
+    if (arr && arr->type==J_ARR) for(int i=0;i<arr->n_items&&count<max;i++) {
+        if (arr->items[i]->type!=J_STR) continue;
+        const char *id=arr->items[i]->str;
+        if (!id[0] || strlen(id)>=64) continue;
+        int valid=1;for(const char *p=id;*p;p++)if(!(isalnum((unsigned char)*p)||*p=='_'||*p=='-')){valid=0;break;}
+        if(valid)snprintf(ids[count++],64,"%s",id);
+    }
+    json_free(j);return count;
+}
+
+int sms_ack_cloud_delete(const char *id) {
+    if (!g_http || !id || !*id || strlen(id)>=64) return -1;
+    for(const char *p=id;*p;p++)if(!(isalnum((unsigned char)*p)||*p=='_'||*p=='-'))return -1;
+    char body[96],resp[1024];
+    if(snprintf(body,sizeof body,"{\"id\":\"%s\"}",id)>=(int)sizeof body)return -1;
+    if(http_call("POST","/api/cloud-deletes",body,resp,sizeof resp,HTTP_TIMEOUT_DELETE_MS)!=0)return -1;
+    jval_t *j=json_parse(resp,strlen(resp));int ok=json_get_bool(j,"ok",false);json_free(j);return ok?0:-1;
 }
 
 int sms_send(const char *number, const char *content, int sim_slot) {

@@ -41,7 +41,7 @@ export const SHAU = s => SHA256(s).toUpperCase()
 export const MOCK = new URLSearchParams(location.search).get('mock') === '1'
 function requireDevice() { if (MOCK) throw new Error('演示模式无法访问或修改设备') }
 const authHeaders = () => {
-  const token = sessionStorage.getItem('controlToken')
+  const token = sessionStorage.getItem('controlToken') || document.cookie.split(';').map(x => x.trim()).find(x => x.startsWith('UFIControlToken='))?.slice('UFIControlToken='.length)
   return token ? { Authorization: `Bearer ${token}` } : {}
 }
 
@@ -200,6 +200,7 @@ export const api = {
   },
   smsList(stat = 'all') { return this.smsRequest('/api/sms/list?stat=' + stat) },
   smsOutbox() { return this.smsRequest('/api/sms/outbox') },
+  cloudSmsDelete(id) { return this.smsRequest('/api/cloud-messages/delete', { method: 'POST', body: JSON.stringify({ id }) }) },
   smsUnread() { return this.smsRequest('/api/sms/unread') },
   smsSend(number, text) { return this.smsRequest('/api/sms/send', { method: 'POST', body: JSON.stringify({ number, text }) }) },
   /* addr/text 供服务端做身份一致性检查（#17）：槽位被复用或已空时拒绝删除 */
@@ -269,6 +270,7 @@ export const api = {
   },
   async logout() {
     sessionStorage.removeItem('uhi')
+    document.cookie = 'UFIControlToken=; Path=/; Max-Age=0; SameSite=Strict'
     if (MOCK) { rd0 = rd1 = ''; sessionStorage.removeItem('controlToken'); return }
     /* 实测本固件 LOGOUT 也要求 AD;失败时退回无 AD 尝试 */
     try { await deviceWrite({ goformId: 'LOGOUT' }) }

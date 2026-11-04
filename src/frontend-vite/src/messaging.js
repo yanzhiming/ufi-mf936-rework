@@ -3,13 +3,32 @@
 import { api } from './api.js'
 import { capabilities } from './capabilities.js'
 const gsmChars = new Set(Array.from('\n\f\r !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_abcdefghijklmnopqrstuvwxyz{|}~\u00a0¡£¤¥§¿ÄÅÆÇÉÑÖØÜßàäåæèéìñòöøùüΓΔΘΛΞΠΣΦΨΩ€'))
-// The stock decoder consumes four hex digits at a time. Its encoder emits a
-// variable-width code point for surrogate pairs, so those cannot round-trip.
+// The modem accepts UCS2 text as UTF-16BE code units. Supplementary Unicode
+// characters (including emoji) therefore travel as a high/low surrogate pair.
 export function encodeMessage(s) {
-  if (typeof s !== 'string' || /[\uD800-\uDFFF]/.test(s)) throw Error('设备编码不支持表情或其他非 BMP 字符')
-  return Array.from(s, c => c.charCodeAt(0).toString(16).toUpperCase().padStart(4,'0')).join('')
+  if (typeof s !== 'string') throw Error('短信内容格式无效')
+  for (let i = 0; i < s.length; i++) {
+    const unit = s.charCodeAt(i)
+    if (unit >= 0xD800 && unit <= 0xDBFF) {
+      const low = s.charCodeAt(i + 1)
+      if (low < 0xDC00 || low > 0xDFFF) throw Error('短信包含无效 Unicode 字符')
+      i++
+    } else if (unit >= 0xDC00 && unit <= 0xDFFF) {
+      throw Error('短信包含无效 Unicode 字符')
+    }
+  }
+  return Array.from({ length: s.length }, (_, i) => s.charCodeAt(i).toString(16).toUpperCase().padStart(4,'0')).join('')
 }
-export function decodeMessage(s) { return String(s || '').replace(/([a-fA-F0-9]{1,4})/g, part => ['0009','0000'].includes(part.toUpperCase()) ? '' : String.fromCharCode(parseInt(part,16))) }
+export function decodeMessage(s) {
+  const hex = String(s || '')
+  if (hex.length % 4 !== 0 || !/^[a-fA-F0-9]*$/.test(hex)) return hex
+  let out = ''
+  for (let i = 0; i < hex.length; i += 4) {
+    const unit = parseInt(hex.slice(i, i + 4), 16)
+    if (unit !== 0 && unit !== 9) out += String.fromCharCode(unit)
+  }
+  return out
+}
 export function encodeType(s) { return Array.from(s).every(c => gsmChars.has(c)) ? 'GSM7_default' : 'UNICODE' }
 export function validateSms(message) {
   encodeMessage(message)
